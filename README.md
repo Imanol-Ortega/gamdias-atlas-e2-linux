@@ -14,8 +14,11 @@ Además de enviar las temperaturas reales de **CPU** y **GPU**, este proyecto im
 - **Cero dependencias externas para el daemon:** `gamdias-panel.py` usa únicamente la librería estándar de Python 3.
 - **Detección dinámica de hardware:**
   - Localiza automáticamente `/dev/hidraw*` buscando `HID_ID=0003:00001B80:0000B538` (no depende de un número fijo como `hidraw3`).
-  - **CPU:** lee `k10temp` (`Tctl` / `Tdie`) desde `/sys/class/hwmon/`.
-  - **GPU:** lee NVIDIA vía `libnvidia-ml.so.1` (`ctypes`) con fallback automático a `nvidia-smi`.
+  - **CPU:** lee **AMD** (`k10temp` / `zenpower*`, priorizando `Tctl` / `Tdie`) e **Intel** (`coretemp`, priorizando `Package id 0` y luego `Core 0`) desde `/sys/class/hwmon/`.
+  - **GPU:**
+    - **NVIDIA:** `libnvidia-ml.so.1` (`ctypes`) —priorizada en equipos con gráfica híbrida— y fallback automático a `nvidia-smi` solo si está instalado.
+    - **AMD:** driver `amdgpu` vía `/sys/class/hwmon/` (priorizando `edge` sobre `junction`/`mem`, y seleccionando la Radeon dedicada si convive con una APU y expone `junction`/`mem`).
+    - **Intel:** drivers `xe` / `i915` vía `/sys/class/hwmon/` (priorizando `pkg`, `gpu`, `edge`, `vram` e ignorando dispositivos sin `temp*_input`).
 - **Persistencia y autostart:** guarda la última configuración en `~/.config/gamdias-atlas/config.json` y se integra con el inicio de sesión.
 
 ---
@@ -71,7 +74,9 @@ Capturado analizando el tráfico USB de **ZEUS CAST** en Windows:
   # Debian / Ubuntu
   sudo apt install python3-pyqt6
   ```
-- Drivers propietarios de NVIDIA (para lectura vía NVML / `nvidia-smi`) y módulo `k10temp` para CPU AMD Ryzen.
+- **Sensores de temperatura:**
+  - **CPU:** módulo del kernel `k10temp` / `zenpower` (AMD) o `coretemp` (Intel).
+  - **GPU:** drivers propietarios de NVIDIA (para NVML / `nvidia-smi`), o los drivers incluidos en el kernel `amdgpu` (AMD Radeon) y `xe` / `i915` (Intel) sin paquetes adicionales.
 
 ---
 
@@ -80,7 +85,7 @@ Capturado analizando el tráfico USB de **ZEUS CAST** en Windows:
 ### 1. Clonar el repositorio
 
 ```bash
-git clone https://github.com/TU_USUARIO/gamdias-atlas-e2-linux.git
+git clone [https://github.com/TU_USUARIO/gamdias-atlas-e2-linux.git](https://github.com/TU_USUARIO/gamdias-atlas-e2-linux.git)
 cd gamdias-atlas-e2-linux
 chmod +x gamdias-panel.py gamdias-gui.py
 ```
@@ -113,6 +118,8 @@ python3 gamdias-gui.py --minimized
 
 ### Línea de comandos (CLI / Daemon)
 
+Al arrancar, `gamdias-panel.py` imprime los sensores elegidos (`[sensor] CPU: ...` y `[sensor] GPU: ...`) para confirmar la detección automática.
+
 ```bash
 # Fijar un modo físico y salir
 python3 gamdias-panel.py --mode cpu --decimal --once
@@ -129,6 +136,17 @@ python3 gamdias-panel.py --mode cycle-all --interval 5 --decimal --verbose
 # Mantener b[16]=0xFF para controlar el modo solo con el botón físico
 python3 gamdias-panel.py --mode button --verbose
 ```
+
+### Diagnóstico de sensores (`hwmon`)
+
+Si en equipos Intel, AMD Radeon o con doble GPU no detecta la temperatura esperada, podés listar los sensores que expone el kernel:
+
+```bash
+grep -H "" /sys/class/hwmon/hwmon*/name
+grep -H "" /sys/class/hwmon/hwmonX/temp*_label /sys/class/hwmon/hwmonX/temp*_input
+```
+
+*(Reemplazá `hwmonX` por el índice correspondiente.)*
 
 ---
 
@@ -151,12 +169,20 @@ printf '%s\n' \
 
 ---
 
-## Hardware probado
+## Hardware probado y estado de compatibilidad
+
+### Probado en hardware físico
 
 - **Gabinete:** GAMDIAS ATLAS E2 CG (placa controladora `GYPCB-24079A-3`, `1b80:b538`)
 - **CPU:** AMD Ryzen 5 5500 (`k10temp`)
 - **GPU:** NVIDIA GeForce RTX 3060 Ti (`libnvidia-ml.so.1`)
 - **OS:** CachyOS Linux (KDE Plasma, Wayland)
+
+### Aviso: soporte aún no probado en hardware físico
+
+> **Aviso:** El soporte para **CPU Intel (`coretemp`)**, **AMD con `zenpower`** y **GPU AMD (`amdgpu`) / Intel (`xe`, `i915`)** está implementado y verificado únicamente mediante pruebas simuladas de `/sys/class/hwmon/` — **todavía no ha sido probado en hardware real**.
+>
+> En equipos con doble gráfica (por ejemplo, APU AMD + Radeon dedicada) o con etiquetas `temp*_label` distintas según la generación del driver, puede requerir ajustes. Si lo probás en alguno de estos equipos y detectás un problema o confirmás que funciona, ¡abrí un *issue* o *pull request* con la salida de `grep -H "" /sys/class/hwmon/hwmon*/name` y `gamdias-panel.py --mode cpu --once`!
 
 ---
 
